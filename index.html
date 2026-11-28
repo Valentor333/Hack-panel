@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SECURE ACCESS</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #050505; color: #0f0;
+    font-family: "Courier New", monospace;
+    min-height: 100vh; padding: 12px; overflow-x: hidden;
+  }
+  h2 { text-align: center; letter-spacing: 3px; margin-bottom: 6px; text-shadow: 0 0 8px #0f0; }
+  .subtitle { text-align: center; color: #080; font-size: 12px; margin-bottom: 12px; }
+
+  /* Экран "камеры" с помехами */
+  #camera-view {
+    width: 92%; max-width: 480px; margin: 0 auto 10px;
+    height: 200px; background: #000;
+    border: 2px solid #0f0; border-radius: 4px;
+    position: relative; overflow: hidden;
+  }
+  #noise { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.85; }
+  .scan-line {
+    position: absolute; left: 0; width: 100%; height: 3px;
+    background: rgba(0,255,0,0.7); box-shadow: 0 0 10px #0f0;
+    animation: scan 3s linear infinite;
+  }
+  @keyframes scan { from { top: -3px; } to { top: 100%; } }
+  .cam-label {
+    position: absolute; top: 6px; left: 8px; font-size: 11px;
+    color: #0f0; background: rgba(0,0,0,0.6); padding: 2px 6px; z-index: 2;
+  }
+  .rec-dot {
+    position: absolute; top: 6px; right: 8px; font-size: 11px; color: #f00; z-index: 2;
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Журнал событий */
+  #log {
+    width: 92%; max-width: 480px; margin: 0 auto;
+    height: 170px; overflow-y: scroll;
+    border-left: 3px solid #0f0; padding: 4px 10px;
+    font-size: 13px; line-height: 1.5; background: rgba(0,20,0,0.35);
+  }
+  #log .warn { color: #ff3333; }
+  #log .dim  { color: #0a0; }
+
+  /* Полоса прогресса */
+  #bar-wrap {
+    width: 92%; max-width: 480px; margin: 8px auto;
+    height: 14px; border: 1px solid #0f0;
+  }
+  #bar { height: 100%; width: 0%; background: #0f0; transition: width 0.2s; }
+
+  /* Кнопки режимов */
+  .controls { width: 92%; max-width: 480px; margin: 12px auto 0; text-align: center; }
+  button {
+    padding: 10px 14px; margin: 4px 3px;
+    font-family: inherit; font-size: 14px; letter-spacing: 1px;
+    background: #110; color: #0f0; border: 1px solid #0f0;
+    cursor: pointer; border-radius: 3px;
+  }
+  button:hover { background: #030; box-shadow: 0 0 8px #0f0; }
+  #activate { background: #300; border-color: #f00; color: #fff; padding: 12px 26px; font-size: 16px; }
+  #activate:hover { background: #500; box-shadow: 0 0 10px #f00; }
+
+  /* Финальное окно */
+  #popup {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+    display: none; align-items: center; justify-content: center; z-index: 10;
+  }
+  #popup .box {
+    border: 2px solid #0f0; background: #010; padding: 24px 30px;
+    text-align: center; animation: pop 0.3s ease;
+  }
+  #popup .box b { font-size: 20px; letter-spacing: 2px; text-shadow: 0 0 10px #0f0; }
+  #popup button { margin-top: 14px; }
+  @keyframes pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+</style>
+</head>
+<body>
+
+<h2>SECURE ACCESS</h2>
+<div class="subtitle">// unauthorized personnel will be prosecuted //</div>
+
+<div id="camera-view">
+  <canvas id="noise"></canvas>
+  <div class="cam-label">CAM_01 &#9679; LIVE</div>
+  <div class="rec-dot">&#9679; REC</div>
+  <div class="scan-line"></div>
+</div>
+
+<div id="bar-wrap"><div id="bar"></div></div>
+<div id="log"></div>
+
+<div class="controls">
+  <button id="activate">ACTIVATE PROTOCOL</button><br>
+  <button data-mode="motion">MOTION SCAN</button>
+  <button data-mode="hack">BYPASS FIREWALL</button>
+  <button data-mode="clear">CLEAR LOG</button>
+</div>
+
+<div id="popup">
+  <div class="box">
+    <b id="popup-text">MISSION COMPLETE</b>
+    <div id="popup-sub" style="margin-top:8px; font-size:12px; color:#0a0;"></div>
+    <button onclick="document.getElementById('popup').style.display='none'">ACKNOWLEDGE</button>
+  </div>
+</div>
+
+<script>
+const log = document.getElementById('log');
+const bar = document.getElementById('bar');
+const popup = document.getElementById('popup');
+const popupText = document.getElementById('popup-text');
+const popupSub = document.getElementById('popup-sub');
+
+/* ---------- Помехи на "экране камеры" ---------- */
+const canvas = document.getElementById('noise');
+const ctx = canvas.getContext('2d');
+function drawNoise() {
+  canvas.width = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+  const img = ctx.createImageData(canvas.width, canvas.height);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.random() * 90;          // тёмный серый шум
+    img.data[i] = v; img.data[i+1] = v; img.data[i+2] = v; img.data[i+3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+drawNoise();
+setInterval(drawNoise, 120);
+
+/* ---------- Звуки через Web Audio (без файлов) ---------- */
+let audioCtx = null;
+function beep(freq = 800, dur = 0.06, type = 'square') {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.value = 0.04;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) { /* если звук недоступен — не страшно */ }
+}
+
+/* ---------- Утилиты ---------- */
+function addLine(text, cls = '') {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+const suspects = ['CUP OF COFFEE', 'SUSPICIOUS SOCK', 'CHAIR (ARMED)', 'LEFTOVER PIZZA',
+                  'DOG (INNOCENT)', 'WIRE, PURPOSE UNKNOWN', 'HOUSEPLANT (AGENTS?)'];
+const targets = ['AGENT_7', 'TARGET: GRANDMA', 'SUBJECT: CAT', 'UNIT: BEST FRIEND', 'OPERATOR: YOU'];
+
+/* ---------- Режим 1: панель слежки ---------- */
+async function runProtocol() {
+  beep(600); addLine('> INITIALIZING SECURE PROTOCOL...', 'warn');
+  await wait(700); beep(900);
+  addLine('> ENCRYPTION KEYS LOADED [AES-4096]');
+  await wait(600); beep(1200, 0.08);
+  addLine('> LINKING SATELLITE... OK');
+  await wait(500); beep(1000);
+  addLine('> SCANNING ENVIRONMENT...');
+  await wait(800);
+  addLine('> TARGET DETECTED: ' + pick(targets), 'warn');
+  beep(1400, 0.1);
+  await wait(600);
+  addLine('> UPLOADING DATA TO HQ...');
+  for (let p = 0; p <= 100; p += 10) { bar.style.width = p + '%'; beep(700 + p * 5); await wait(180); }
+  await wait(400);
+  popupText.textContent = 'MISSION COMPLETE';
+  popupSub.textContent = 'All data encrypted. Nobody knows. Not even us.';
+  popup.style.display = 'flex';
+  beep(1600, 0.25, 'sawtooth');
+  bar.style.width = '0%';
+}
+
+/* ---------- Режим 2: детектор движения ---------- */
+async function runMotion() {
+  addLine('> MOTION SCAN STARTED', 'dim');
+  for (let p = 0; p <= 100; p += 5) { bar.style.width = p + '%'; if (p % 20 === 0) beep(500); await wait(150); }
+  beep(1300, 0.12);
+  addLine('> MOTION DETECTED: ' + (1 + Math.floor(Math.random() * 4)) + ' PEOPLE', 'warn');
+  await wait(700);
+  addLine('> SUSPECTED ITEM: ' + pick(suspects));
+  await wait(700);
+  addLine('> SUSPECTED ITEM: ' + pick(suspects), 'warn');
+  await wait(700);
+  addLine('> REPORT GENERATED. SENDING TO HQ...');
+  await wait(900); beep(1100);
+  addLine('> SENT. TOTAL THREAT LEVEL: EXTREMELY COFFEE', 'dim');
+  bar.style.width = '0%';
+}
+
+/* ---------- Режим 3: фейковый взлом ---------- */
+async function runHack() {
+  const junk = ['0x7FFE:bq21x0', 'decrypting rsa_chunk', 'ping 127.0.0.1 --stealth',
+                'override fire_wall=True', 'sudo make_me_a_sandwich', 'hex: FF00AA 3C 9F',
+                'bypass auth_node', 'trace route... masked'];
+  addLine('> ACCESSING SECURE SERVER...', 'warn');
+  await wait(700);
+  for (let i = 0; i < 8; i++) { addLine('  ' + pick(junk)); beep(300 + Math.random() * 900); await wait(280); }
+  await wait(400); beep(1500, 0.15);
+  addLine('> ACCESS GRANTED', 'warn');
+  await wait(600);
+  addLine('> DOWNLOADING DATA...');
+  for (let p = 0; p <= 100; p += 10) { bar.style.width = p + '%'; beep(800 + p * 4); await wait(150); }
+  await wait(500);
+  addLine('> DATA DELETED FROM SYSTEM', 'warn');
+  await wait(400); beep(500, 0.3, 'sawtooth');
+  addLine('> TRACE BLOCKED. YOU WERE NEVER HERE.', 'dim');
+  popupText.textContent = 'HACK COMPLETE';
+  popupSub.textContent = 'Warning: 0 servers were harmed.';
+  popup.style.display = 'flex';
+  bar.style.width = '0%';
+}
+
+/* ---------- Привязка кнопок ---------- */
+let busy = false;
+async function guard(fn) {
+  if (busy) return;
+  busy = true; await fn(); busy = false;
+}
+document.getElementById('activate').onclick = () => guard(runProtocol);
+document.querySelectorAll('[data-mode]').forEach(btn => {
+  btn.onclick = () => {
+    const mode = btn.dataset.mode;
+    if (mode === 'clear') { log.innerHTML = ''; return; }
+    guard(mode === 'motion' ? runMotion : runHack);
+  };
+});
+
+/* ---------- Загрузочный лог ---------- */
+addLine('> SYSTEM BOOT OK', 'dim');
+addLine('> WELCOME, AGENT.', 'dim');
+addLine('> NOTE: THIS TERMINAL IS 100% FAKE.', 'warn');
+addLine('> NO CAMERA IS USED. NO DATA IS SENT.', 'warn');
+</script>
+
+</body>
+</html>
